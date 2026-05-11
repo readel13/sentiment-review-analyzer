@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sentiment Analyzer — Dashboard</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f7fa; color: #333; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 2rem; }
+        h1 { margin-bottom: 1.5rem; color: #1a1a2e; }
+        .card { background: white; border-radius: 12px; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+        .card h2 { margin-bottom: 1rem; font-size: 1.2rem; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+        .form-group { margin-bottom: 1rem; }
+        .form-group label { display: block; margin-bottom: 0.3rem; font-weight: 500; }
+        .form-group input, .form-group textarea, .form-group select {
+            width: 100%; padding: 0.6rem; border: 1px solid #ddd; border-radius: 6px; font-size: 0.95rem;
+        }
+        .form-group textarea { min-height: 80px; resize: vertical; }
+        button { padding: 0.7rem 1.5rem; background: #4361ee; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 0.95rem; }
+        button:hover { background: #3a56d4; }
+        .result { padding: 1rem; border-radius: 8px; margin-top: 1rem; }
+        .result.positive { background: #d4edda; border: 1px solid #c3e6cb; }
+        .result.negative { background: #f8d7da; border: 1px solid #f5c6cb; }
+        .result.neutral { background: #fff3cd; border: 1px solid #ffeaa7; }
+        .alert-badge { display: inline-block; background: #e74c3c; color: white; padding: 0.2rem 0.6rem; border-radius: 4px; font-size: 0.8rem; }
+        .stats-table { width: 100%; border-collapse: collapse; }
+        .stats-table th, .stats-table td { padding: 0.7rem; text-align: left; border-bottom: 1px solid #eee; }
+        .stats-table th { background: #f8f9fa; }
+        #chart-container { height: 300px; }
+        .tech-badge { display: inline-block; background: #eee; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; margin-right: 0.3rem; }
+        @media (max-width: 768px) { .grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🔍 E-commerce Review Sentiment Analyzer</h1>
+    <p style="margin-bottom: 1.5rem; color: #666;">
+        <span class="tech-badge">Java 17</span>
+        <span class="tech-badge">Spring Boot 3</span>
+        <span class="tech-badge">DJL + BERT</span>
+        <span class="tech-badge">MySQL 8</span>
+        <span class="tech-badge">Docker</span>
+    </p>
+
+    <div class="grid">
+        <!-- Submit Review Form -->
+        <div class="card">
+            <h2>Надіслати відгук</h2>
+            <div class="form-group">
+                <label>Товар</label>
+                <select id="product-select"><option value="">Завантаження...</option></select>
+            </div>
+            <div class="form-group">
+                <label>Ваше ім'я (необов'язково)</label>
+                <input type="text" id="author-name" placeholder="Анонім">
+            </div>
+            <div class="form-group">
+                <label>Текст відгуку</label>
+                <textarea id="review-text" placeholder="Напишіть ваш відгук тут..."></textarea>
+            </div>
+            <button onclick="submitReview()">Аналізувати відгук</button>
+            <div id="result-box"></div>
+        </div>
+
+        <!-- Chart -->
+        <div class="card">
+            <h2>Статистика тональності</h2>
+            <div id="chart-container">
+                <canvas id="sentiment-chart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Stats Table -->
+    <div class="card">
+        <h2>Аналітика по товарах</h2>
+        <table class="stats-table">
+            <thead><tr><th>Товар</th><th>Всього</th><th>👍 Позитивні</th><th>😐 Нейтральні</th><th>👎 Негативні</th><th>Статус</th></tr></thead>
+            <tbody id="stats-body"><tr><td colspan="6">Завантаження...</td></tr></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+const API = 'http://localhost:8080/api/v1';
+
+async function loadProducts() {
+    try {
+        const res = await fetch(`${API}/products`);
+        const products = await res.json();
+        const sel = document.getElementById('product-select');
+        sel.innerHTML = products.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+    } catch (e) { console.error('Cannot load products:', e); }
+}
+
+async function submitReview() {
+    const productId = document.getElementById('product-select').value;
+    const text = document.getElementById('review-text').value;
+    const author = document.getElementById('author-name').value || null;
+
+    if (!productId || !text) { alert('Оберіть товар та напишіть відгук'); return; }
+
+    const res = await fetch(`${API}/reviews`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ productId: parseInt(productId), text, authorName: author })
+    });
+    const review = await res.json();
+
+    const box = document.getElementById('result-box');
+    if (review.sentimentLabel) {
+        box.className = `result ${review.sentimentLabel}`;
+        box.innerHTML = `<strong>Результат:</strong> ${review.sentimentLabel.toUpperCase()} (впевненість: ${(review.sentimentScore * 100).toFixed(1)}%)`;
+    } else {
+        box.className = 'result neutral';
+        box.innerHTML = 'ML-сервіс недоступний, відгук збережено без аналізу.';
+    }
+    loadStats();
+}
+
+let chart = null;
+async function loadStats() {
+    try {
+        const res = await fetch(`${API}/analytics/sentiment`);
+        const stats = await res.json();
+
+        const tbody = document.getElementById('stats-body');
+        if (stats.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6">Немає даних</td></tr>';
+            return;
+        }
+        tbody.innerHTML = stats.map(s => `
+            <tr>
+                <td>${s.productName}</td>
+                <td>${s.totalReviews}</td>
+                <td>${s.positiveCount} (${(s.positivePct*100).toFixed(0)}%)</td>
+                <td>${s.neutralCount} (${(s.neutralPct*100).toFixed(0)}%)</td>
+                <td>${s.negativeCount} (${(s.negativePct*100).toFixed(0)}%)</td>
+                <td>${s.alert ? '<span class="alert-badge">⚠️ ALERT</span>' : '✅ OK'}</td>
+            </tr>
+        `).join('');
+
+        // Chart
+        const ctx = document.getElementById('sentiment-chart').getContext('2d');
+        if (chart) chart.destroy();
+        chart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: stats.map(s => s.productName),
+                datasets: [
+                    { label: 'Позитивні', data: stats.map(s => s.positiveCount), backgroundColor: '#27ae60' },
+                    { label: 'Нейтральні', data: stats.map(s => s.neutralCount), backgroundColor: '#f39c12' },
+                    { label: 'Негативні', data: stats.map(s => s.negativeCount), backgroundColor: '#e74c3c' },
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true } } }
+        });
+    } catch (e) { console.error('Cannot load stats:', e); }
+}
+
+loadProducts();
+loadStats();
+</script>
+</body>
+</html>
